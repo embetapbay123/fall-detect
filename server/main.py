@@ -2,11 +2,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database import connect_db, disconnect_db
 
-from routers import events, devices, ws, auth
+from routers import events, devices, ws, auth, contacts
 
-app = FastAPI(title="Fall Detection System API")
+app = FastAPI(title="Fall Detection System API", version="2.0.0")
 
-# Cấu hình CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -15,7 +14,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Quản lý vòng đời ứng dụng
 @app.on_event("startup")
 async def startup_event():
     await connect_db()
@@ -24,12 +22,12 @@ async def startup_event():
 async def shutdown_event():
     await disconnect_db()
 
-# Nhúng các router
-app.include_router(auth.router, prefix="/auth", tags=["auth"])
-app.include_router(events.router, prefix="/events", tags=["events"])
-app.include_router(devices.router, prefix="/devices", tags=["devices"])
-app.include_router(ws.router, prefix="/ws", tags=["websocket"])
+app.include_router(auth.router,     prefix="/auth",                tags=["auth"])
+app.include_router(events.router,   prefix="/events",              tags=["events"])
+app.include_router(devices.router,  prefix="/devices",             tags=["devices"])
+app.include_router(contacts.router, prefix="/emergency-contacts",  tags=["emergency"])
+app.include_router(ws.router,       prefix="/ws",                  tags=["websocket"])
 
 @app.get("/health", tags=["health"])
 async def health_check():
-    return {"status": "healthy"}
+    return {"status": "healthy", "version": "2.0.0"}

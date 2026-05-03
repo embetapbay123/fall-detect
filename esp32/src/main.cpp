@@ -1,119 +1,184 @@
-#include <Arduino.h>
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <Wire.h>
-#include <Adafruit_MPU6050.h>
-#include <Adafruit_Sensor.h>
+#include <MPU6050_light.h>
+#include <ArduinoJson.h>
 
-// TODO: Thay đổi cấu hình WiFi và IP của máy tính (Local Hub)
-const char* ssid = "YOUR_WIFI_SSID";
-const char* password = "YOUR_WIFI_PASSWORD";
-const char* mqtt_server = "192.168.1.15"; // IP LAN của máy tính
-const int mqtt_port = 1883;
-const char* mqtt_user = "pbl5";
-const char* mqtt_pass = "pbl5";
+const char* ssid        = "xinchao";
+const char* password    = "123456789";
+const char* mqtt_server = "172.20.10.2";
+const char* mqtt_user   = "pbl5";
+const char* mqtt_pass   = "pbl5";
 
-WiFiClient espClient;
+WiFiClient   espClient;
 PubSubClient client(espClient);
-Adafruit_MPU6050 mpu;
+MPU6050      mpu(Wire);
 
-unsigned long lastSendTime = 0;
-const int sendInterval = 20; // 50Hz = 20ms
+unsigned long lastReconnect = 0;
+unsigned long timerFilter   = 0;
+unsigned long timerSend     = 0;
 
-void setup_wifi() {
-  delay(10);
-  Serial.println();
-  Serial.print("Connecting to ");
-  Serial.println(ssid);
+const long FILTER_INTERVAL = 10;  // 10ms = 100Hz
+const long SEND_INTERVAL   = 20;  // 20ms = 50Hz
 
-  WiFi.begin(ssid, password);
+// ═══════════════════════════════════════════════════════════════
+// EKF - Extended Kalman Filter
+// ═══════════════════════════════════════════════════════════════
+struct EKF {
+  float Q  = 0.001f;
+  float R  = 0.1f;
+  float P  = 1.0f;
+  float x  = 0.0f;
+  float bias = 0.0f;
+  float Pb = 0.01f;
 
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
+  float jacobianH(float x_val) {
+    return 1.0f / (1.0f + 0.05f * x_val * x_val);
   }
 
-  Serial.println("");
-  Serial.println("WiFi connected");
-  Serial.println("IP address: ");
-  Serial.println(WiFi.localIP());
-}
-
-void reconnect() {
-  while (!client.connected()) {
-    Serial.print("Attempting MQTT connection...");
-    // Create a random client ID
-    String clientId = "ESP32Client-";
-    clientId += String(random(0xffff), HEX);
+  float update(float measurement) {
+    float x_pred = x;
+    float P_pred = P + Q;
+    float H = jacobianH(x_pred);
+    float S = H * P_pred * H + R;
+    float K = P_pred * H / S;
+    float z_pred = x_pred + bias;
+    float innov  = measurement - z_pred;
     
-    // LWT Config: topic="esp32/status", payload="offline", qos=1, retain=false
-    if (client.connect(clientId.c_str(), mqtt_user, mqtt_pass, "esp32/status", 1, false, "offline")) {
-      Serial.println("connected");
-      // Publish online status
-      client.publish("esp32/status", "online");
-    } else {
-      Serial.print("failed, rc=");
-      Serial.print(client.state());
-      Serial.println(" try again in 5 seconds");
-      delay(5000);
-    }
+    x = x_pred + K * innov;
+
+    float Kb = Pb * H / S;
+    bias = bias + Kb * innov * 0.01f;
+    Pb   = (1.0f - Kb * H) * Pb + 0.0001f;
+    P = (1.0f - K * H) * P_pred;
+
+    return x;
+  }
+};
+
+// ═══════════════════════════════════════════════════════════════
+// BỘ LỌC THÔNG THẤP - Low Pass
+// ═══════════════════════════════════════════════════════════════
+struct LowPassFilter {
+  float alpha  = 0.3f;
+  float output = 0.0f;
+  bool  init   = false;
+
+  float update(float input) {
+    if (!init) { output = input; init = true; }
+    output = alpha * input + (1.0f - alpha) * output;
+    return output;
+  }
+};
+
+LowPassFilter lpAccX,  lpAccY,  lpAccZ,  lpAngleX,  lpAngleY;
+EKF           ekfAccX, ekfAccY, ekfAccZ, ekfAngleX, ekfAngleY;
+
+float fAccX = 0, fAccY = 0, fAccZ = 0;
+float fAngleX = 0, fAngleY = 0, fTemp = 0;
+
+// ── WiFi ──────────────────────────────────────────────────────
+void setup_wifi() {
+  Serial.println("\nĐang kết nối Wi-Fi...");
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid, password);
+  unsigned long t = millis();
+  while (WiFi.status() != WL_CONNECTED) {
+    if (millis() - t > 15000) { ESP.restart(); }
+    delay(500); Serial.print(".");
+  }
+  Serial.printf("\nWiFi OK | IP: %s\n", WiFi.localIP().toString().c_str());
+}
+
+// ── MQTT ──────────────────────────────────────────────────────
+void mqtt_reconnect() {
+  if (client.connected()) return;
+  if (millis() - lastReconnect < 5000) return; 
+  lastReconnect = millis();
+  
+  Serial.print("MQTT reconnect... ");
+  String clientId = "ESP32_PBL5_" + String(random(0, 9999));
+  
+  // FIX: Đổi willRetain = true để lưu trạng thái offline cuối cùng
+  if (client.connect(clientId.c_str(), mqtt_user, mqtt_pass, "esp32/status", 1, true, "offline")) {
+    Serial.println("OK!");
+    // FIX: Đổi retain = true để Python luôn đọc được "online" dù connect sau
+    client.publish("esp32/status", "online", true);
+  } else {
+    Serial.printf("Thất bại (rc=%d)\n", client.state());
   }
 }
 
+// ── Setup ─────────────────────────────────────────────────────
 void setup() {
   Serial.begin(115200);
-  
-  // Setup MPU6050
-  if (!mpu.begin()) {
-    Serial.println("Failed to find MPU6050 chip");
-    while (1) {
-      delay(10);
-    }
-  }
-  Serial.println("MPU6050 Found!");
+  Wire.begin(21, 22);
 
-  // Cấu hình dải đo
-  mpu.setAccelerometerRange(MPU6050_RANGE_8_G);
-  mpu.setGyroRange(MPU6050_RANGE_500_DEG);
-  mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+  byte status = mpu.begin();
+  if (status != 0) {
+    Serial.println("Không tìm thấy MPU!");
+    while (1) {}
+  }
+
+  Serial.println("Đang calib MPU6050, vui lòng giữ yên cảm biến...");
+  delay(1000);
+  mpu.calcOffsets(true, true); // <--- BẮT BUỘC CÓ DÒNG NÀY ĐỂ ANGLE KHÔNG BỊ TRÔI
+  Serial.println("Calib xong!");
 
   setup_wifi();
-  client.setServer(mqtt_server, mqtt_port);
+  client.setServer(mqtt_server, 1883);
+  client.setBufferSize(512);
 }
 
+// ── Loop ──────────────────────────────────────────────────────
 void loop() {
-  if (!client.connected()) {
-    reconnect();
+  if (WiFi.status() != WL_CONNECTED) {
+    WiFi.reconnect();
+    unsigned long t = millis();
+    while (WiFi.status() != WL_CONNECTED) {
+      if (millis() - t > 15000) { ESP.restart(); }
+      delay(500);
+    }
   }
+
+  mqtt_reconnect();
   client.loop();
+  mpu.update(); 
 
-  unsigned long currentMillis = millis();
-  if (currentMillis - lastSendTime >= sendInterval) {
-    lastSendTime = currentMillis;
+  if (millis() - timerFilter >= FILTER_INTERVAL) {
+    if (millis() - timerFilter > 500) timerFilter = millis();
+    else timerFilter += FILTER_INTERVAL;
 
-    sensors_event_t a, g, temp;
-    mpu.getEvent(&a, &g, &temp);
+    fAccX   = ekfAccX  .update(lpAccX  .update(mpu.getAccX()));
+    fAccY   = ekfAccY  .update(lpAccY  .update(mpu.getAccY()));
+    fAccZ   = ekfAccZ  .update(lpAccZ  .update(mpu.getAccZ()));
+    fAngleX = ekfAngleX.update(lpAngleX.update(mpu.getAngleX()));
+    fAngleY = ekfAngleY.update(lpAngleY.update(mpu.getAngleY()));
+    fTemp   = mpu.getTemp();
+  }
 
-    // Tính amag
-    float amag = sqrt(a.acceleration.x * a.acceleration.x +
-                      a.acceleration.y * a.acceleration.y +
-                      a.acceleration.z * a.acceleration.z) / 9.81; // chia 9.81 để lấy đơn vị g
+  if (millis() - timerSend >= SEND_INTERVAL) {
+    if (millis() - timerSend > 200) timerSend = millis();
+    else timerSend += SEND_INTERVAL;
 
-    // Tính angleX, angleY cơ bản từ gia tốc
-    float angleX = atan2(a.acceleration.y, a.acceleration.z) * 180.0 / PI;
-    float angleY = atan2(-a.acceleration.x, sqrt(a.acceleration.y * a.acceleration.y + a.acceleration.z * a.acceleration.z)) * 180.0 / PI;
+    if (client.connected()) {
+      float amag = sqrt(fAccX*fAccX + fAccY*fAccY + fAccZ*fAccZ);
 
-    // Format JSON
-    String payload = "{";
-    payload += "\"accX\":" + String(a.acceleration.x / 9.81) + ",";
-    payload += "\"accY\":" + String(a.acceleration.y / 9.81) + ",";
-    payload += "\"accZ\":" + String(a.acceleration.z / 9.81) + ",";
-    payload += "\"amag\":" + String(amag) + ",";
-    payload += "\"angleX\":" + String(angleX) + ",";
-    payload += "\"angleY\":" + String(angleY) + ",";
-    payload += "\"temp\":" + String(temp.temperature);
-    payload += "}";
+      StaticJsonDocument<256> doc;
+      
+      // FIX: Tránh dùng serialized(String(..., 2)) vì gây memory leak/heap fragmentation!
+      // Thay bằng truyền trực tiếp số float. ArduinoJson mặc định làm tròn 2 chữ số thập phân.
+      doc["accX"]   = round(fAccX * 100.0) / 100.0;
+      doc["accY"]   = round(fAccY * 100.0) / 100.0;
+      doc["accZ"]   = round(fAccZ * 100.0) / 100.0;
+      doc["amag"]   = round(amag * 100.0) / 100.0;
+      doc["angleX"] = round(fAngleX * 100.0) / 100.0;
+      doc["angleY"] = round(fAngleY * 100.0) / 100.0;
+      doc["temp"]   = round(fTemp * 100.0) / 100.0;
 
-    client.publish("esp32/mpu6050/data", payload.c_str());
+      char jsonStr[256];
+      serializeJson(doc, jsonStr);
+      client.publish("esp32/mpu6050/data", jsonStr);
+    }
   }
 }

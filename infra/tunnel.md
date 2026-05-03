@@ -38,7 +38,7 @@
    ```
 5. Chạy tunnel:
    ```bash
-   cloudflared tunnel run pbl5-tunnel
+   cloudflared tunnel run --url http://127.0.0.1:8000 pbl5-tunnel
    ```
 
 *(Lưu ý: Yêu cầu bạn phải có một Domain đã thêm vào Cloudflare).*
