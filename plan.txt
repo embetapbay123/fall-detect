@@ -1,0 +1,498 @@
+PBL5 — DA KTMT
+Fall Detection System
+Build Plan — v1.0
+Phiên bản
+1.0 — Draft
+Ngày
+05/2025
+Trạng thái
+In Review
+1. Tổng quan hệ thống
+Hệ thống phát hiện té ngã theo thời gian thực gồm 4 tầng hoạt động độc lập và liên kết với nhau:
+Tầng
+Thành phần
+Nhiệm vụ chính
+IoT
+ESP32 + MPU6050
+Đọc cảm biến 25Hz, lọc EKF, publish MQTT nội bộ
+Edge
+Laptop / Raspberry Pi
+Subscribe MQTT, chạy AI model, phát hiện té ngã
+Cloud
+DigitalOcean VPS
+Nhận event từ Edge, lưu DB, push notification
+Client
+Flutter App
+Hiển thị lịch sử, alert realtime, iOS & Android
+Luồng dữ liệu chính
+ESP32 (25Hz) → MQTT LAN → Edge Processor → AI Detect → HTTPS → FastAPI (DO) → WebSocket / FCM → Flutter App
+Điểm thiết kế quan trọng
+• AI model chạy hoàn toàn trên Edge (laptop/Pi) — detect được dù mất internet.
+• Server (DO) chỉ nhận event kết quả, KHÔNG nhận raw data 25Hz → Droplet $6/tháng là đủ.
+• AI module được tách biệt thành 1 file detector.py — swap model bất kỳ lúc nào không ảnh hưởng phần còn lại.
+• Buffer 5 giây trước sự kiện được gửi kèm mỗi event → có data để review và train model sau.
+2. Hạ tầng & môi trường
+2.1 DigitalOcean Droplet
+Thông số
+Giá trị
+Gói
+Basic — $6/tháng
+CPU / RAM
+1 vCPU / 1 GB RAM
+Disk
+25 GB SSD
+OS
+Ubuntu 22.04 LTS
+Region
+Singapore (SGP1) — gần nhất với VN
+Backup
+Enable Weekly Backup (+$1.2/tháng — khuyến nghị)
+2.2 Stack phần mềm trên Droplet
+Phần mềm
+Phiên bản
+Vai trò
+Python
+3.11+
+Runtime cho FastAPI
+FastAPI + Uvicorn
+latest
+Web framework + ASGI server
+Gunicorn
+latest
+Process manager (4 workers)
+Nginx
+1.24+
+Reverse proxy, SSL termination
+Certbot
+latest
+TLS/HTTPS tự động (Let's Encrypt)
+TimescaleDB
+2.x (PostgreSQL 15)
+Time-series database lưu events
+Redis (optional)
+7.x
+Queue event khi Edge offline (nâng cao)
+2.3 Stack trên Edge (Laptop / Pi)
+Phần mềm
+Phiên bản
+Vai trò
+OS
+Ubuntu 22.04 / Raspberry Pi OS
+Host environment
+Mosquitto
+2.x
+MQTT broker nội bộ (LAN)
+Python
+3.11+
+Runtime cho Edge Processor
+paho-mqtt
+1.6+
+MQTT subscriber
+numpy / scipy
+latest
+Tiền xử lý tín hiệu
+AI Model (TBD)
+—
+Detector — xem mục 4
+2.4 Cấu hình mạng
+Mosquitto chỉ lắng nghe trên LAN (127.0.0.1 / 192.168.x.x), KHÔNG expose ra internet. FastAPI trên DO được Nginx proxy qua HTTPS. Mosquitto trên DO không cần vì Edge giao tiếp với server bằng HTTPS.
+Kết nối
+Protocol
+Port
+Ghi chú
+ESP32 → Mosquitto (local)
+MQTT
+1883
+LAN only, không cần auth
+Edge → FastAPI (DO)
+HTTPS
+443
+API Key header
+Flutter → FastAPI (DO)
+HTTPS + WSS
+443
+JWT token
+FastAPI → Flutter
+FCM / APNs
+443
+Push notification
+3. Edge Processor (Python — Laptop / Pi)
+Đây là thành phần trung tâm của hệ thống. Chạy liên tục như một service trên laptop hoặc Raspberry Pi, kết nối Mosquitto local và xử lý mọi data trước khi quyết định gửi lên server.
+3.1 Cấu trúc thư mục
+edge/
+├── main.py               # Entry point — khởi động tất cả
+├── config.py             # Cấu hình: MQTT host, server URL, thresholds
+├── mqtt_subscriber.py    # Kết nối Mosquitto, nhận payload JSON
+├── buffer.py             # Rolling buffer 5 giây (125 samples @ 25Hz)
+├── detector.py           # ← AI MODEL BỎ VÀO ĐÂY
+│   └── rule_based.py     # Fallback rule-based khi chưa có model
+├── publisher.py          # HTTP POST event lên DO server
+├── logger.py             # Ghi log local (rotating file)
+└── requirements.txt
+3.2 Luồng xử lý chi tiết
+mqtt_subscriber.py kết nối broker tại mqtt://localhost:1883, subscribe topic esp32/mpu6050/data.
+Mỗi message JSON được parse lấy: accX, accY, accZ, amag, angleX, angleY, temp, timestamp.
+buffer.py lưu sample vào deque maxlen=125 (5 giây × 25Hz), luôn giữ 5 giây gần nhất.
+detector.py nhận sample mới nhất + buffer → trả về True/False.
+Nếu True → publisher.py gửi POST lên server kèm toàn bộ snapshot buffer (125 samples).
+Cooldown 10 giây sau mỗi lần detect để tránh spam.
+3.3 Detector interface (AI hook)
+# detector.py — interface chuẩn, AI team chỉ sửa file này
+class FallDetector:
+    def __init__(self, config: dict):
+        # Load model weights tại đây
+        pass
+    def analyze(self, sample: dict, buffer: list[dict]) -> bool:
+        """
+        sample: dict mới nhất {accX, accY, accZ, amag, angleX, angleY}
+        buffer: list 125 sample gần nhất (5 giây)
+        return: True nếu phát hiện té ngã
+        """
+        # TODO: thay bằng ML model
+        return self._rule_based(sample)
+    def _rule_based(self, s: dict) -> bool:
+        return s["amag"] > 2.5 and abs(s["angleX"]) > 60
+Ghi chú cho AI team
+• Chỉ cần thay thế nội dung hàm analyze() — không cần đụng vào bất kỳ file nào khác.
+• Model nhận vào sample dict mới nhất VÀ toàn bộ buffer 5 giây → có thể dùng cả window-based models (LSTM, CNN-1D).
+• Nếu dùng TensorFlow/PyTorch, load model trong __init__, inference trong analyze().
+• Target latency < 50ms để không delay pipeline.
+3.4 Payload gửi lên server
+{
+  "device_id": "esp32_01",
+  "detected_at": "2025-05-10T14:32:01.123Z",
+  "confidence": 0.92,          // rule-based: 1.0 nếu true
+  "snapshot": [                // 125 samples × 5 giây
+    { "t": 0, "accX": 0.12, "accY": -0.03, "accZ": 0.98,
+      "amag": 0.99, "angleX": 2.1, "angleY": -1.3 },
+    ...
+  ]
+}
+3.5 Chạy Edge Processor như service (systemd)
+[Unit]
+Description=Fall Detection Edge Processor
+After=network.target mosquitto.service
+[Service]
+ExecStart=/usr/bin/python3 /opt/edge/main.py
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+4. Backend — FastAPI (DigitalOcean)
+Server chỉ đóng vai trò lưu trữ, phân phối event và push notification. Không xử lý AI, không nhận raw sensor data.
+4.1 Cấu trúc thư mục
+server/
+├── main.py               # FastAPI app, include routers
+├── config.py             # Env vars: DB_URL, FCM_KEY, API_KEY
+├── database.py           # asyncpg pool, TimescaleDB
+├── auth.py               # API Key (Edge) + JWT (Flutter)
+├── routers/
+│   ├── events.py         # POST /events, GET /events, PATCH /events/{id}
+│   ├── devices.py        # GET /devices/status
+│   └── ws.py             # WebSocket /ws/events
+├── services/
+│   ├── notifier.py       # Gửi FCM push notification
+│   └── ws_manager.py     # Quản lý WebSocket connections
+├── models/
+│   └── event.py          # Pydantic schemas
+└── requirements.txt
+4.2 Database schema (TimescaleDB)
+-- Bảng events (lưu vĩnh viễn)
+CREATE TABLE fall_events (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  device_id    TEXT NOT NULL,
+  detected_at  TIMESTAMPTZ NOT NULL,
+  confidence   FLOAT,
+  confirmed    BOOLEAN DEFAULT NULL,  -- NULL=chờ, TRUE=xác nhận, FALSE=bỏ qua
+  snapshot     JSONB,                 -- 125 samples từ Edge
+  created_at   TIMESTAMPTZ DEFAULT NOW()
+);
+-- Index để query nhanh theo thời gian
+CREATE INDEX ON fall_events (detected_at DESC);
+CREATE INDEX ON fall_events (device_id, detected_at DESC);
+4.3 API Endpoints
+Method
+Endpoint
+Auth
+Mô tả
+POST
+/events
+API Key
+Edge gửi fall event lên (kèm snapshot)
+GET
+/events
+JWT
+Flutter lấy danh sách sự kiện (phân trang)
+GET
+/events/{id}
+JWT
+Chi tiết 1 event + snapshot 5 giây
+PATCH
+/events/{id}
+JWT
+Xác nhận (confirmed=true/false)
+GET
+/devices/status
+JWT
+Trạng thái online/offline của ESP32
+GET
+/health
+None
+Health check cho monitoring
+WS
+/ws/events
+JWT query param
+Push realtime khi có event mới
+4.4 Luồng POST /events
+Edge gửi POST /events với header X-API-Key: <key>.
+auth.py xác thực API Key.
+Lưu event vào TimescaleDB (bao gồm snapshot JSONB).
+ws_manager.py broadcast event tới tất cả Flutter client đang kết nối WebSocket.
+notifier.py gửi FCM push notification tới device tokens đã đăng ký.
+Trả về 201 Created với event ID.
+4.5 WebSocket flow
+Flutter kết nối WSS /ws/events?token=<jwt>. Server xác thực JWT, thêm connection vào pool. Khi có event mới từ Edge, server broadcast JSON event tới tất cả connections trong pool. Flutter nhận → hiển thị alert popup ngay lập tức.
+4.6 Xác thực (Auth)
+Client
+Cơ chế
+Ghi chú
+Edge Processor
+API Key (header X-API-Key)
+Key cố định, lưu trong config.py của Edge
+Flutter App
+JWT (Bearer token)
+Login bằng username/password, token expire 24h
+Refresh token
+POST /auth/refresh
+Tự động refresh khi token gần hết hạn
+5. Flutter App
+App chạy trên iOS và Android. Chức năng chính: xem lịch sử sự kiện té ngã, nhận push notification realtime, theo dõi trạng thái thiết bị.
+5.1 Màn hình & tính năng
+Màn hình
+Route
+Chức năng
+Login
+/login
+Đăng nhập, lưu JWT token
+Home / Dashboard
+/
+Trạng thái device, event mới nhất, badge cảnh báo
+Event List
+/events
+Danh sách sự kiện, lọc theo ngày, trạng thái
+Event Detail
+/events/:id
+Chi tiết + chart snapshot 5 giây, nút xác nhận
+Alert Popup
+overlay
+Hiện khi WebSocket nhận event mới (bất kể màn hình nào)
+Settings
+/settings
+Server URL, thông báo on/off, đăng xuất
+5.2 Packages
+Package
+Version
+Dùng cho
+flutter_riverpod
+^2.5.0
+State management toàn app
+web_socket_channel
+^2.4.0
+Kết nối WebSocket tới server
+dio
+^5.4.0
+HTTP client, interceptor JWT auto-refresh
+fl_chart
+^0.68.0
+Chart snapshot 5 giây trong Event Detail
+firebase_messaging
+^14.0.0
+FCM push notification
+flutter_local_notifications
+^17.0.0
+Hiện notification khi app foreground
+go_router
+^13.0.0
+Navigation & deep link
+shared_preferences
+^2.2.0
+Lưu JWT, server URL local
+intl
+^0.19.0
+Format ngày giờ
+5.3 Cấu trúc thư mục
+lib/
+├── main.dart
+├── core/
+│   ├── api_client.dart       # Dio instance + JWT interceptor
+│   ├── ws_client.dart        # WebSocket manager
+│   └── auth_notifier.dart    # Login/logout state
+├── features/
+│   ├── events/
+│   │   ├── event_list_screen.dart
+│   │   ├── event_detail_screen.dart
+│   │   └── event_provider.dart
+│   ├── dashboard/
+│   │   ├── home_screen.dart
+│   │   └── device_status_provider.dart
+│   └── settings/
+│       └── settings_screen.dart
+├── widgets/
+│   ├── alert_overlay.dart    # Popup khi có event realtime
+│   └── snapshot_chart.dart   # fl_chart hiển thị 5 giây data
+└── router.dart               # go_router config
+5.4 Realtime alert flow
+App khởi động → ws_client.dart kết nối WSS /ws/events?token=<jwt>.
+Khi nhận JSON event qua WebSocket → parse → cập nhật Riverpod state.
+alert_overlay.dart lắng nghe state → hiển thị popup toàn màn hình với thông tin té ngã.
+Người dùng bấm "Xác nhận" → gọi PATCH /events/{id} → đóng popup.
+Nếu app ở background → FCM push notification hiện trên system tray.
+6. ESP32 Firmware
+Firmware hiện tại (đã có EKF filter + MQTT publish) gần như không cần thay đổi. Chỉ cần cập nhật địa chỉ MQTT broker từ server cloud về laptop/Pi nội bộ.
+6.1 Thay đổi cần thực hiện
+Thay đổi
+Cũ
+Mới
+mqtt_server
+IP cloud server
+IP laptop/Pi trong LAN (VD: 192.168.1.100)
+MQTT port
+1883
+1883 (giữ nguyên)
+Topic
+esp32/mpu6050/data
+Giữ nguyên
+Tần suất gửi
+25Hz (40ms)
+Giữ nguyên
+6.2 Thêm tính năng Last Will (MQTT LWT)
+Thêm Last Will Testament để server biết khi ESP32 mất kết nối:
+// Trong setup(), trước khi connect MQTT:
+client.setWill(
+  "esp32/status",          // topic
+  "offline",               // message
+  false,                   // retain
+  1                        // QoS
+);
+// Sau khi connect thành công, publish trạng thái online:
+client.publish("esp32/status", "online");
+Edge Processor subscribe thêm topic esp32/status để cập nhật trạng thái thiết bị và forward lên server.
+7. Hướng dẫn Deploy
+7.1 Deploy DigitalOcean (Server)
+Tạo Droplet Ubuntu 22.04 tại region Singapore.
+SSH vào Droplet, tạo user deploy (không dùng root).
+Cài Nginx, Certbot, Python 3.11, PostgreSQL 15 + TimescaleDB extension.
+Clone repo server, cài dependencies: pip install -r requirements.txt.
+Cấu hình .env với DB_URL, FCM_SERVER_KEY, API_KEY, JWT_SECRET.
+Cấu hình Nginx reverse proxy → Uvicorn port 8000.
+Chạy certbot --nginx -d api.yourdomain.com để cấp SSL.
+Tạo systemd service cho FastAPI, enable và start.
+Chạy SQL migration tạo bảng fall_events.
+Test: curl https://api.yourdomain.com/health → phải trả 200 OK.
+7.2 Setup Edge (Laptop / Pi)
+Cài Mosquitto: sudo apt install mosquitto mosquitto-clients.
+Config Mosquitto chỉ lắng nghe LAN: listener 1883 0.0.0.0 trong mosquitto.conf.
+Cài Python deps: pip install -r edge/requirements.txt.
+Cấu hình edge/config.py: MQTT_HOST=localhost, SERVER_URL=https://api.yourdomain.com, API_KEY=<key>.
+Test kết nối: python edge/main.py --dry-run.
+Đăng ký systemd service (xem mục 3.5), enable autostart.
+7.3 Setup Flutter App
+Thêm google-services.json (Android) và GoogleService-Info.plist (iOS) từ Firebase Console.
+Cập nhật lib/core/api_client.dart với SERVER_URL production.
+Build APK: flutter build apk --release.
+Build iOS: flutter build ipa --release (cần Mac + Apple Developer Account).
+Checklist trước khi go-live
+• ESP32 connect được Mosquitto local (test bằng mosquitto_sub -t esp32/# trên laptop).
+• Edge Processor nhận data, log ra terminal không báo lỗi.
+• Giả lập fall: đặt amag > 2.5 thủ công → Edge phải POST lên server.
+• Server nhận event → lưu DB → Flutter nhận WebSocket → popup hiện.
+• Tắt ESP32 → Flutter nhận device offline sau < 30 giây (LWT).
+• FCM push hiện khi app ở background.
+8. Sprint Plan
+Ước tính cho team 3-4 người, làm bán thời gian (PBL).
+Sprint
+Thời gian
+Mục tiêu
+Deliverable
+Sprint 1
+3-4 ngày
+Infra + Data pipeline
+Droplet live, Mosquitto local, Edge nhận data từ ESP32, ghi log OK
+Sprint 2
+3-4 ngày
+Edge Processor + Rule-based detect
+Detect fall bằng rule, POST event lên server, DB lưu thành công
+Sprint 3
+3-4 ngày
+FastAPI API + WebSocket + FCM
+API hoàn chỉnh, Flutter nhận WS event, FCM push hoạt động
+Sprint 4
+4-5 ngày
+Flutter App
+Login, Event List, Event Detail, Alert popup hoàn chỉnh
+Sprint 5
+3-4 ngày
+AI Model integration
+Swap detector.py sang ML model, đánh giá accuracy
+Sprint 6
+2-3 ngày
+Testing + Bug fix + Demo
+End-to-end test, fix lỗi, chuẩn bị demo
+Phân công gợi ý
+Vai trò
+Phụ trách
+IoT / Firmware
+ESP32 firmware, MQTT LWT, test hardware
+Edge / AI
+Python Edge Processor, AI model integration, buffer logic
+Backend
+FastAPI, TimescaleDB, FCM, API design
+Frontend / Mobile
+Flutter app, UI/UX, WebSocket, push notification
+9. Rủi ro & Giải pháp
+Rủi ro
+Mức độ
+Giải pháp
+ESP32 mất WiFi, MQTT disconnect
+Cao
+ESP32 tự reconnect (code đã có), Edge log warning
+Laptop/Pi mất điện hoặc crash
+Trung bình
+systemd Restart=always tự khởi động lại Edge Processor
+False positive (detect nhầm)
+Cao
+Nút "Bỏ qua" trong app, thu thập data để cải thiện model
+False negative (bỏ sót té ngã)
+Cao
+Tune threshold, cải thiện AI model ở Sprint 5
+DO Droplet hết disk
+Thấp
+Events + snapshot JSONB có thể lớn — monitor disk, xóa snapshot cũ sau 90 ngày
+FCM không deliver khi offline
+Thấp
+FCM tự retry, WebSocket fallback khi app online lại
+10. Cấu trúc Repo
+fall-detection/
+├── esp32/                  # Arduino / PlatformIO firmware
+│   └── src/main.cpp
+├── edge/                   # Python Edge Processor
+│   ├── main.py
+│   ├── detector.py         # ← AI hook
+│   └── requirements.txt
+├── server/                 # FastAPI backend
+│   ├── main.py
+│   ├── routers/
+│   ├── services/
+│   └── requirements.txt
+├── flutter_app/            # Flutter mobile app
+│   ├── lib/
+│   └── pubspec.yaml
+├── infra/                  # Nginx config, systemd files, SQL migrations
+│   ├── nginx.conf
+│   ├── edge.service
+│   └── migrations/
+└── README.md
+Ghi chú cuối
+• Mỗi thư mục (edge/, server/, flutter_app/) là 1 module độc lập với README riêng.
+• Dùng .env.example trong mỗi module để hướng dẫn cấu hình — KHÔNG commit .env thật.
+• Sprint 5 (AI integration) chỉ cần sửa edge/detector.py — team AI làm độc lập không block team khác.

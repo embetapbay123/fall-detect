@@ -17,16 +17,16 @@ async def login(form_data: OAuth2PasswordRequestForm = Depends()):
 @router.post("/fcm-token")
 async def register_fcm_token(
     data: FCMTokenRequest,
-    pool=Depends(get_db_pool),
+    db=Depends(get_db_pool),
     username: str = Depends(verify_jwt)
 ):
-    async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO fcm_tokens (user_id, token) 
-            VALUES ($1, $2)
-            ON CONFLICT (token) DO NOTHING
-            """,
-            username, data.token
-        )
+    await db.execute(
+        """
+        INSERT INTO fcm_tokens (user_id, token) 
+        VALUES (?, ?)
+        ON CONFLICT (token) DO NOTHING
+        """,
+        (username, data.token)
+    )
+    await db.commit()
     return {"message": "FCM Token registered successfully"}
