@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/api_client.dart';
+import 'router.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,32 +19,25 @@ void main() async {
   );
 }
 
-class FallDetectionApp extends StatelessWidget {
+class FallDetectionApp extends ConsumerWidget {
   const FallDetectionApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final router = ref.watch(routerProvider);
+    
+    return MaterialApp.router(
       title: 'Fall Detection System',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.redAccent),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFD32F2F), 
+          brightness: Brightness.light,
+        ),
         useMaterial3: true,
       ),
-      home: const PlaceholderScreen(), // TODO: Thay bằng GoRouter
+      routerConfig: router,
+      debugShowCheckedModeBanner: false,
     );
   }
 }
 
-class PlaceholderScreen extends StatelessWidget {
-  const PlaceholderScreen({super.key});
-  
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text("PBL5 Fall Detection")),
-      body: const Center(
-        child: Text("App is ready for Sprint 4 features!"),
-      ),
-    );
-  }
-}
