@@ -168,9 +168,9 @@ class _SensorScreenState extends ConsumerState<SensorScreen>
             _SensorCard('AccZ', accZ, 'g', Icons.south,
                 const Color(0xFF8E24AA), min: -2, max: 2),
             _SensorCard('AngleX', angleX, '°', Icons.rotate_right,
-                const Color(0xFFE53935), min: -90, max: 90),
+                const Color(0xFFE53935), min: -180, max: 180),
             _SensorCard('AngleY', angleY, '°', Icons.rotate_left,
-                const Color(0xFFF4511E), min: -90, max: 90),
+                const Color(0xFFF4511E), min: -180, max: 180),
             _SensorCard('Temp', temp, '°C', Icons.thermostat,
                 const Color(0xFF00897B), min: 0, max: 50),
           ],
@@ -187,10 +187,10 @@ class _SensorScreenState extends ConsumerState<SensorScreen>
             color: Colors.deepOrange, minY: 0, maxY: 4),
         const SizedBox(height: 12),
         _LineChartCard('AngleX (°)', _angleXHistory,
-            color: Colors.blue, minY: -90, maxY: 90),
+            color: Colors.blue, minY: -180, maxY: 180),
         const SizedBox(height: 12),
         _LineChartCard('AngleY (°)', _angleYHistory,
-            color: Colors.green, minY: -90, maxY: 90),
+            color: Colors.green, minY: -180, maxY: 180),
         const SizedBox(height: 16), // Thêm khoảng đệm cuối
       ]),
     );
@@ -319,8 +319,8 @@ class _LineChartCard extends StatelessWidget {
             .toList();
 
     return Container(
-      height: 160,
-      padding: const EdgeInsets.all(12),
+      height: 220, // Tăng chiều cao biểu đồ
+      padding: const EdgeInsets.only(top: 12, bottom: 12, right: 20, left: 8),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -331,12 +331,15 @@ class _LineChartCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title,
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: color)),
-          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(left: 8.0),
+            child: Text(title,
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: color)),
+          ),
+          const SizedBox(height: 12),
           Expanded(
             child: LineChart(LineChartData(
               minY: minY,
@@ -344,11 +347,28 @@ class _LineChartCard extends StatelessWidget {
               gridData: FlGridData(
                 show: true,
                 drawVerticalLine: false,
-                getDrawingHorizontalLine: (_) =>
-                    FlLine(color: Colors.grey.shade200, strokeWidth: 1),
+                horizontalInterval: maxY > 10 ? 90 : 1, // Khoảng cách lưới: 90 độ hoặc 1g
+                getDrawingHorizontalLine: (value) =>
+                    FlLine(color: Colors.grey.shade100, strokeWidth: 1),
               ),
               borderData: FlBorderData(show: false),
-              titlesData: const FlTitlesData(show: false),
+              titlesData: FlTitlesData(
+                show: true,
+                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 35,
+                    interval: maxY > 10 ? 90 : 1, // Hiển thị nhãn mỗi 90 độ hoặc 1g
+                    getTitlesWidget: (value, meta) => Text(
+                      value.toInt().toString(),
+                      style: TextStyle(color: color.withOpacity(0.6), fontSize: 10),
+                    ),
+                  ),
+                ),
+              ),
               lineBarsData: [
                 LineChartBarData(
                   spots: spots,
