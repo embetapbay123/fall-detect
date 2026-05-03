@@ -23,12 +23,17 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     encoded_jwt = jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
+def decode_jwt_token(token: str) -> str:
+    """Decode JWT token trực tiếp (dùng cho WebSocket).
+    Trả về username hoặc raise Exception."""
+    payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[ALGORITHM])
+    username: str = payload.get("sub")
+    if username is None:
+        raise ValueError("Invalid token: no subject")
+    return username
+
 def verify_jwt(token: str = Depends(oauth2_scheme)):
     try:
-        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[ALGORITHM])
-        username: str = payload.get("sub")
-        if username is None:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        return username
-    except JWTError:
+        return decode_jwt_token(token)
+    except (JWTError, ValueError):
         raise HTTPException(status_code=401, detail="Invalid token")

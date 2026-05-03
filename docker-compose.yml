@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   mosquitto:
     image: eclipse-mosquitto:2.0
@@ -13,21 +11,6 @@ services:
       - mosquitto_log:/mosquitto/log
     restart: unless-stopped
 
-  postgres:
-    image: timescale/timescaledb:latest-pg15
-    container_name: pbl5_postgres
-    environment:
-      POSTGRES_USER: pbl5_user
-      POSTGRES_PASSWORD: pbl5_password
-      POSTGRES_DB: fall_detection
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./infra/init.sql:/docker-entrypoint-initdb.d/init.sql
-    restart: unless-stopped
-
 volumes:
   mosquitto_data:
   mosquitto_log:
-  postgres_data:

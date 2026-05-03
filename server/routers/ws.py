@@ -1,6 +1,6 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from services.ws_manager import manager
-from auth import verify_jwt
+from auth import decode_jwt_token
 
 router = APIRouter()
 
@@ -8,7 +8,7 @@ router = APIRouter()
 async def websocket_endpoint(websocket: WebSocket, token: str):
     # Xác thực token từ query parameter
     try:
-        username = verify_jwt(token)
+        username = decode_jwt_token(token)
     except Exception:
         await websocket.close(code=1008)
         return

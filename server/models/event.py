@@ -11,10 +11,10 @@ class FallEventCreate(BaseModel):
 class FallEventResponse(BaseModel):
     id: str
     device_id: str
-    detected_at: datetime
+    detected_at: str  # SQLite trả về ISO string
     confidence: float
-    confirmed: Optional[bool]
-    created_at: datetime
+    confirmed: Optional[bool] = None
+    created_at: str  # SQLite trả về ISO string
 
 class FallEventDetail(FallEventResponse):
     snapshot: List[Dict]

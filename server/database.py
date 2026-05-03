@@ -31,6 +31,10 @@ async def connect_db():
         )
         """)
         await db.commit()
+        # Tạo index để tăng tốc query
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_events_device ON fall_events(device_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_events_time ON fall_events(detected_at DESC)")
+        await db.commit()
 
 async def disconnect_db():
     pass
