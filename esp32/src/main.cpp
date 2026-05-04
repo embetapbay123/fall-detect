@@ -4,11 +4,13 @@
 #include <MPU6050_light.h>
 #include <ArduinoJson.h>
 
-const char* ssid        = "xinchao";
-const char* password    = "123456789";
-const char* mqtt_server = "172.20.10.2";
-const char* mqtt_user   = "pbl5";
-const char* mqtt_pass   = "pbl5";
+#include "secrets.h"
+
+const char* ssid        = WIFI_SSID;
+const char* password    = WIFI_PASSWORD;
+const char* mqtt_server = MQTT_SERVER;
+const char* mqtt_user   = MQTT_USER;
+const char* mqtt_pass   = MQTT_PASS;
 
 WiFiClient   espClient;
 PubSubClient client(espClient);

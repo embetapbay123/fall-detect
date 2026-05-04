@@ -160,3 +160,7 @@ Thumbs.db
 *.db
 *.sqlite
 
+# Secrets
+**/secrets.h
+infra/pwfile
+
