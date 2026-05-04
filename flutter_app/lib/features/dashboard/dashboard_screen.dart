@@ -43,10 +43,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final isOnline     = deviceStatus == 'online';
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FA), // Light Grey background (MedTech)
       appBar: AppBar(
-        title: const Text('Dashboard',
+        title: const Text('Bảng Điều Khiển (Dashboard)',
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        backgroundColor: const Color(0xFFD32F2F),
+        backgroundColor: const Color(0xFF1A73E8), // Medical Blue
+        elevation: 0,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
@@ -57,30 +59,51 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       body: Column(children: [
         // ── Device Status Bar ──────────────────────────────────
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          color: isOnline ? Colors.green.shade50 : Colors.red.shade50,
-          child: Row(children: [
-            Container(
-              width: 10, height: 10,
-              decoration: BoxDecoration(
-                color: isOnline ? Colors.green : Colors.red,
-                shape: BoxShape.circle,
+          margin: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4))
+            ],
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0.2, end: 1.0),
+                duration: const Duration(milliseconds: 800),
+                curve: Curves.easeInOut,
+                builder: (context, value, child) {
+                  return Opacity(
+                    opacity: isOnline ? value : 1.0,
+                    child: Container(
+                      width: 12, height: 12,
+                      decoration: BoxDecoration(
+                        color: isOnline ? const Color(0xFF4CAF50) : const Color(0xFF9E9E9E),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  );
+                },
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              'ESP32: ${deviceStatus.toUpperCase()}',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: isOnline ? Colors.green.shade800 : Colors.red.shade800,
+              const SizedBox(width: 12),
+              Text(
+                'ESP32: ${isOnline ? 'ONLINE' : 'OFFLINE'}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                  color: isOnline ? const Color(0xFF4CAF50) : const Color(0xFF9E9E9E),
+                ),
               ),
-            ),
-            const Spacer(),
-            const Icon(Icons.sensors, size: 16, color: Colors.grey),
-            const SizedBox(width: 4),
-            const Text('WebSocket Active',
-                style: TextStyle(fontSize: 12, color: Colors.grey)),
-          ]),
+              const SizedBox(width: 24), // Fixed spacing instead of Spacer for scrollable view
+              const Icon(Icons.sensors, size: 18, color: Color(0xFF1A73E8)),
+              const SizedBox(width: 6),
+              const Text('WebSocket Active',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF757575), fontWeight: FontWeight.w500)),
+            ]),
+          ),
         ),
 
         // ── Stats Summary Row ──────────────────────────────────
@@ -139,15 +162,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       final confirmed = event['confirmed'];
 
                       return Card(
-                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                        elevation: 2,
+                        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                           side: BorderSide(
-                            color: _statusColor(confirmed).withOpacity(0.4),
+                            color: _statusColor(confirmed).withOpacity(0.3),
                             width: 1,
                           ),
                         ),
+                        color: Colors.white,
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: 16, vertical: 8),
@@ -157,18 +181,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                 color: _statusColor(confirmed)),
                           ),
                           title: Text(
-                            'Thiết bị: ${event['device_id']}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                            formatted,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                           ),
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('🕐 $formatted'),
+                              const SizedBox(height: 2),
+                              Text('Thiết bị: ${event['device_id']}', 
+                                  style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                              const SizedBox(height: 4),
                               Text(
-                                  '📊 ${((event['confidence'] ?? 0) * 100).toStringAsFixed(0)}%  •  ${_statusLabel(confirmed)}'),
+                                  '📊 Tin cậy: ${((event['confidence'] ?? 0) * 100).toStringAsFixed(0)}%  •  ${_statusLabel(confirmed)}',
+                                  style: const TextStyle(fontSize: 12)),
                             ],
                           ),
-                          trailing: const Icon(Icons.chevron_right),
+                          trailing: const Icon(Icons.chevron_right, color: Colors.grey),
                           isThreeLine: true,
                           onTap: () => context.push('/events/${event['id']}'),
                         ),
@@ -189,44 +217,60 @@ class _StatsSummary extends ConsumerWidget {
     final stats = ref.watch(statsProvider);
     if (stats == null) return const SizedBox.shrink();
 
-    return Container(
-      margin: const EdgeInsets.all(12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFD32F2F), Color(0xFFFF5722)],
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          _StatChip('Tổng', '${stats['total'] ?? 0}', Icons.list_alt, Colors.white),
-          _StatChip('Xác nhận', '${stats['confirmed'] ?? 0}', Icons.check_circle, Colors.greenAccent),
-          _StatChip('Sai', '${stats['false_alarm'] ?? 0}', Icons.cancel, Colors.orangeAccent),
-          _StatChip('7 ngày', '${stats['period_days'] ?? 7}d', Icons.calendar_today, Colors.white70),
+          _StatCard('Tổng số', '${stats['total'] ?? 0}', Icons.assessment_outlined, const Color(0xFF1A73E8)),
+          const SizedBox(width: 8),
+          _StatCard('Té ngã', '${stats['confirmed'] ?? 0}', Icons.warning_amber_rounded, const Color(0xFFE53935)),
+          const SizedBox(width: 8),
+          _StatCard('Báo sai', '${stats['false_alarm'] ?? 0}', Icons.info_outline, const Color(0xFFFF9800)),
+          const SizedBox(width: 8),
+          _StatCard('7 ngày qua', '${stats['total'] ?? 0}', Icons.calendar_today_outlined, const Color(0xFF009688)),
         ],
       ),
     );
   }
 }
 
-class _StatChip extends StatelessWidget {
+class _StatCard extends StatelessWidget {
   final String label, value;
   final IconData icon;
   final Color color;
-  const _StatChip(this.label, this.value, this.icon, this.color);
+  const _StatCard(this.label, this.value, this.icon, this.color);
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Icon(icon, color: color, size: 20),
-      const SizedBox(height: 4),
-      Text(value,
-          style: const TextStyle(
-              color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-      Text(label,
-          style: const TextStyle(color: Colors.white70, fontSize: 11)),
-    ],
-  );
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4))
+          ],
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 8),
+            Text(value,
+                style: const TextStyle(
+                    color: Color(0xFF212121), 
+                    fontSize: 18, 
+                    fontWeight: FontWeight.bold, 
+                    fontFeatures: [FontFeature.tabularFigures()])),
+            const SizedBox(height: 2),
+            Text(label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFF757575), fontSize: 9, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      ),
+    );
+  }
 }
+
+

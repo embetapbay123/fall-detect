@@ -88,10 +88,11 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen>
         : (confirmed == true ? Colors.green : Colors.red);
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FA), // Light Grey background (MedTech)
       appBar: AppBar(
         title: const Text('Chi Tiết Sự Kiện',
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        backgroundColor: const Color(0xFFD32F2F),
+        backgroundColor: const Color(0xFF1A73E8), // Medical Blue
         iconTheme: const IconThemeData(color: Colors.white),
         bottom: TabBar(
           controller: _tab,

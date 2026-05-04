@@ -19,7 +19,7 @@ from database import get_db_pool
 from models.event import FallEventCreate, FallEventResponse, FallEventDetail
 from services.ws_manager import events_manager
 from services.notifier import send_push_notification
-from services.twilio_alert import dispatch_emergency_alerts
+from services.stringee_alert import dispatch_emergency_alerts
 
 router = APIRouter()
 

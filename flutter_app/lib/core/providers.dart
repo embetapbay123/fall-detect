@@ -172,6 +172,10 @@ final wsSensorProvider = Provider<WebSocketClient>((ref) {
   final wsClient = WebSocketClient(
     onEventReceived: (data) {
       ref.read(sensorDataProvider.notifier).update(Map<String, dynamic>.from(data));
+      // Auto-update status to online when sensor data flows
+      if (ref.read(deviceStatusProvider) != 'online') {
+        ref.read(deviceStatusProvider.notifier).setStatus('online');
+      }
     },
   );
 

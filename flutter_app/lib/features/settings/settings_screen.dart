@@ -101,10 +101,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FA), // Light Grey background (MedTech)
       appBar: AppBar(
         title: const Text('Cài Đặt',
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        backgroundColor: const Color(0xFF37474F),
+        backgroundColor: const Color(0xFF1A73E8), // Medical Blue
       ),
       body: ListView(children: [
         // ── Emergency Contacts ──────────────────────────────
@@ -154,14 +155,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         _SectionHeader('ℹ️ Thông Tin'),
         ListTile(
           leading: const CircleAvatar(
-            backgroundColor: Color(0xFFFCE4EC),
-            child: Icon(Icons.info_outline, color: Colors.red),
+            backgroundColor: Color(0xFFE3F2FD), // Light Blue consistency
+            child: Icon(Icons.info_outline, color: Color(0xFF1A73E8)),
           ),
           title: const Text('Fall Detection System'),
           subtitle: const Text('Phiên bản 2.0.0 — PBL5'),
         ),
 
-        const SizedBox(height: 16),
+        const SizedBox(height: 24),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: ElevatedButton.icon(
@@ -169,9 +170,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             icon: const Icon(Icons.logout),
             label: const Text('Đăng Xuất'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
+              backgroundColor: const Color(0xFFE53935), // Crimson Red
               foregroundColor: Colors.white,
-              minimumSize: const Size.fromHeight(48),
+              minimumSize: const Size.fromHeight(50),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
           ),
         ),
@@ -193,7 +196,7 @@ class _SectionHeader extends StatelessWidget {
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(title,
           style: const TextStyle(
-              fontWeight: FontWeight.bold, fontSize: 15, color: Colors.black87)),
+              fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1A73E8))), // Medical Blue Header
       if (subtitle != null)
         Text(subtitle!,
             style: const TextStyle(fontSize: 12, color: Colors.grey)),
